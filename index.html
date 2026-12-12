@@ -456,6 +456,9 @@
     font-family:'Baloo Thambi 2',sans-serif;
   }
   .install-btn:active{background:var(--gold-dim);}
+  body.counter-mode .mic-btn{width:150px;height:150px;font-size:64px;}
+  body.counter-mode .mic-hint{font-size:17px;font-weight:600;color:var(--gold);}
+  body.counter-mode .total-amount{font-size:60px;}
 </style>
 </head>
 <body>
@@ -562,8 +565,17 @@
       <input type="text" id="newItemName" placeholder="எ.கா. அரிசி">
       <button class="mic-mini" id="newItemMic">🎙️</button>
     </div>
-    <div class="field-label">விலை (₹)</div>
+    <div class="field-label">விலை (₹) — விருப்பங்கள் இருந்தால் காலியாக விடலாம்</div>
     <input type="number" id="newItemPrice" inputmode="decimal" placeholder="எ.கா. 50">
+
+    <div class="field-label" style="margin-top:14px;">விருப்பங்கள் (விரும்பினால்) — எ.கா. 25gm ₹15, 50gm ₹30</div>
+    <div id="newItemVariantChips"></div>
+    <div class="field-row">
+      <input type="text" id="newVariantLabel" placeholder="எ.கா. 100gm">
+      <input type="number" id="newVariantPrice" inputmode="decimal" placeholder="விலை ₹" style="flex:0 0 100px;">
+      <button class="mic-mini" id="newVariantAddBtn" style="font-weight:700;font-size:22px;">+</button>
+    </div>
+
     <button class="save-btn" id="addItemBtn">+ பொருள் சேர்</button>
 
     <div class="field-label" style="margin-top:20px;">இருக்கும் பொருட்கள்</div>
@@ -572,6 +584,13 @@
     <div class="divider-note">💡 ஒரு பொருளுக்கு "இருப்பு" எண்ணை நிரப்பினால் (அல்லது 📦 கொள்முதல் பில்-ல் அந்த பொருள் பெயரை சேர்த்தால்), விற்கும்போது தானாக இருப்பு குறையும். இங்கு ஒவ்வொரு பொருளின் தற்போதைய இருப்பு நிலையையும், எப்போது எவ்வளவு வந்தது/போனது என்ற முழு வரலாற்றையும் பார்க்கலாம்.</div>
 
     <div class="divider-note">💡 பொருள் பெயரை மைக் பட்டன் மூலம் பேசி நிரப்பலாம். விலையை மட்டும் தட்டச்சு செய்யவும்.</div>
+
+    <div class="field-label" style="margin-top:20px;">🖥️ கவுண்டர் முறை (Counter Mode)</div>
+    <label style="display:flex;align-items:center;gap:10px;font-size:15px;">
+      <input type="checkbox" id="counterModeToggle" style="width:22px;height:22px;">
+      <span>திரை அணையாமல் இருக்கும், பெரிய மைக், தானாக மைக் தொடங்கும், ஒவ்வொரு பொருளுக்கும் மொத்தம் சொல்லும்</span>
+    </label>
+    <div class="divider-note">💡 கவுண்டரில் எப்போதும் சார்ஜரில் வைக்கப்படும் போன்/டேப்லெட்டுக்கு இதை ஆன் செய்யவும். "அரிசி 2" என்று எண்ணிக்கையுடன் சொன்னால் உடனே சேர்க்கும்; எண்ணிக்கை சொல்லாவிட்டால் முன்பு போலவே எண்ணிக்கை தேர்வு திரை வரும்.</div>
 
     <div class="field-label" style="margin-top:20px;">📦 App Storage பயன்பாடு</div>
     <div class="divider-note" id="storageUsageDisplay" style="margin-top:0;">கணக்கிடப்படுகிறது...</div>
@@ -1187,6 +1206,34 @@
   const STORAGE_KEY_STOCKLEDGER = "kadai:stockledger";
   const STORAGE_KEY_PURCHASE_BILLS = "kadai:purchasebills";
   const STORAGE_KEY_DEVICEID = "kadai:deviceid";
+  const STORAGE_KEY_COUNTERMODE = "kadai:countermode";
+  let counterMode = false;
+  try{ counterMode = localStorage.getItem(STORAGE_KEY_COUNTERMODE) === "1"; }catch(e){ counterMode = false; }
+  let wakeLockSentinel = null;
+  async function requestWakeLock(){
+    try{
+      if("wakeLock" in navigator){
+        wakeLockSentinel = await navigator.wakeLock.request("screen");
+        wakeLockSentinel.addEventListener("release", () => { wakeLockSentinel = null; });
+      }
+    }catch(e){}
+  }
+  function releaseWakeLock(){
+    try{ if(wakeLockSentinel){ wakeLockSentinel.release(); wakeLockSentinel = null; } }catch(e){}
+  }
+  document.addEventListener("visibilitychange", () => {
+    if(counterMode && document.visibilityState === "visible") requestWakeLock();
+  });
+  function applyCounterMode(){
+    document.body.classList.toggle("counter-mode", counterMode);
+    const hint = document.getElementById("micHint");
+    if(hint){
+      hint.textContent = counterMode
+        ? "கவுண்டர் முறை: மைக் கேட்டுக்கொண்டிருக்கும். எ.கா. \"அரிசி 2\" என்று சொல்லுங்கள்"
+        : "மைக் ஆன் / ஆஃப் செய்ய தட்டவும்";
+    }
+    if(counterMode) requestWakeLock(); else releaseWakeLock();
+  }
   const STORAGE_KEY_LAST_USAGE_PING = "kadai:lastusageping";
   const todayKey = () => "kadai:sales:" + new Date().toISOString().slice(0,10);
   const todayDateOnly = () => new Date().toISOString().slice(0,10);
@@ -2471,8 +2518,9 @@
           const v = tokenToNumber(tokens[i-1]);
           if(v !== null){ qty = v; consumed[i-1] = true; }
         }
+        const explicitQty = (qty !== null && qty > 0);
         if(qty === null || qty === 0) qty = 1;
-        results.push({item: matchedItem, qty});
+        results.push({item: matchedItem, qty, explicit: explicitQty});
         i = afterIdx;
       } else {
         i++;
@@ -2598,7 +2646,17 @@
     }
     const amt = (item.price*qty).toFixed(0);
     setStatus(item.name + " × " + formatQty(qty) + " (₹" + amt + ") சேர்க்கப்பட்டது");
-    speak(item.name + " " + formatQty(qty) + " சேர்க்கப்பட்டது");
+    if(counterMode){
+      speak(item.name + " " + formatQty(qty) + " சேர்க்கப்பட்டது. மொத்தம் ரூபாய் " + computeBillTotal(bill).toFixed(0), () => {
+        // Hands-free: once the app has finished speaking, listen again
+        // (unless another quantity screen is still waiting for a tap).
+        if(counterMode && !keepListening && qtyPickerQueue.length === 0 && !$("qtyPickerOverlay").classList.contains("show")){
+          $("micBtn").click();
+        }
+      });
+    } else {
+      speak(item.name + " " + formatQty(qty) + " சேர்க்கப்பட்டது");
+    }
     $("qtyPickerOverlay").classList.remove("show");
     qtyPickerCurrentItem = null;
     if(qtyPickerQueue.length > 0){
@@ -2826,6 +2884,29 @@
       }
       setStatus('பட்டியலில் இல்லை. கீழே உள்ள படிவத்தில் பெயர் மற்றும் விலையுடன் சேர்க்கவும்.');
       speak("பட்டியலில் இல்லை");
+      return;
+    }
+    // Counter mode: items spoken WITH a quantity (e.g. "அரிசி 2") are added
+    // straight away and the total is read back, so the owner can hear any
+    // mistake. Items without a spoken quantity, or items that have
+    // size/weight options, still go through the normal tap-to-choose screen.
+    if(counterMode){
+      const hasVariants = f => f.item.variants && f.item.variants.length > 0;
+      const direct = found.filter(f => f.explicit && !hasVariants(f));
+      const rest = found.filter(f => !(f.explicit && !hasVariants(f)));
+      qtyPickerQueue = [];
+      direct.forEach(f => {
+        qtyPickerCurrentItem = f.item;
+        confirmQtyAndAdd(f.qty);
+      });
+      if(rest.length === 0) return;
+      if(keepListening){
+        stopMainListening();
+        setStatus("எண்ணிக்கை தேர்வு செய்யவும் — மைக் நிறுத்தப்பட்டது");
+      }
+      const restItems = rest.map(f => f.item);
+      qtyPickerQueue = restItems.slice(1);
+      openQtyPickerFor(restItems[0]);
       return;
     }
     // Listed items matched — ask for quantity via the picker instead of
@@ -3884,6 +3965,7 @@
     $("deviceNameInput").value = deviceName;
     $("backupEmailInput").value = backupEmail;
     $("securityPinInput").value = securityPin;
+    $("counterModeToggle").checked = counterMode;
     $("syncSection").style.display = "none";
     $("toggleSyncSection").textContent = "🌐 Cloud Settings (பல Device ரிப்போர்ட்) — காட்ட தட்டவும்";
     renderAutoBackupStatus();
@@ -4212,17 +4294,71 @@
     try{ localStorage.setItem(STORAGE_KEY_SECURITYPIN, securityPin); }catch(e){}
   });
 
-  $("addItemBtn").addEventListener("click", async () => {
-    const name = $("newItemName").value.trim();
-    const price = parseFloat($("newItemPrice").value);
-    if(!name || isNaN(price) || price <= 0){
-      setStatus("பொருள் பெயரும் விலையும் சரியாக இடவும்");
+  let pendingVariants = [];
+  function renderPendingVariants(){
+    $("newItemVariantChips").innerHTML = pendingVariants.map((v,i) => `
+      <div class="existing-item-row">
+        <div class="info">${escapeHtml(v.label)} — <b>₹${v.price}</b></div>
+        <div class="row-actions"><button class="mini-btn del-btn" data-idx="${i}">🗑️</button></div>
+      </div>`).join("");
+    $("newItemVariantChips").querySelectorAll(".del-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        pendingVariants.splice(parseInt(btn.dataset.idx), 1);
+        renderPendingVariants();
+      });
+    });
+  }
+  $("newVariantAddBtn").addEventListener("click", () => {
+    const label = $("newVariantLabel").value.trim();
+    const vprice = parseFloat($("newVariantPrice").value);
+    if(!label || isNaN(vprice) || vprice <= 0){
+      alert("விருப்ப பெயரும் விலையும் சரியாக இடவும்");
       return;
     }
-    items.push({id: Date.now().toString(), name, price});
+    pendingVariants.push({label, price: vprice});
+    $("newVariantLabel").value = "";
+    $("newVariantPrice").value = "";
+    renderPendingVariants();
+  });
+
+  $("counterModeToggle").addEventListener("change", () => {
+    counterMode = $("counterModeToggle").checked;
+    try{ localStorage.setItem(STORAGE_KEY_COUNTERMODE, counterMode ? "1" : "0"); }catch(e){}
+    applyCounterMode();
+    if(counterMode){
+      alert("கவுண்டர் முறை ஆன். Settings-ஐ மூடி, ஒரு முறை 🎙️ மைக்கை தட்டவும் — அதன் பிறகு தானாக கேட்டுக்கொண்டிருக்கும்.");
+    } else if(keepListening){
+      $("micBtn").click();
+    }
+  });
+
+  $("addItemBtn").addEventListener("click", async () => {
+    const name = $("newItemName").value.trim();
+    let price = parseFloat($("newItemPrice").value);
+    // If a variant was typed but "+" was not tapped, include it anyway.
+    const pendLabel = $("newVariantLabel").value.trim();
+    const pendPrice = parseFloat($("newVariantPrice").value);
+    if(pendLabel && !isNaN(pendPrice) && pendPrice > 0){
+      pendingVariants.push({label: pendLabel, price: pendPrice});
+    }
+    // Item with variants: base price is optional, use the first variant's price.
+    if((isNaN(price) || price <= 0) && pendingVariants.length > 0){
+      price = pendingVariants[0].price;
+    }
+    if(!name || isNaN(price) || price <= 0){
+      alert("பொருள் பெயரும் விலையும் (அல்லது விருப்பங்களும்) சரியாக இடவும்");
+      return;
+    }
+    const newItem = {id: Date.now().toString(), name, price};
+    if(pendingVariants.length > 0) newItem.variants = pendingVariants.slice();
+    items.push(newItem);
     await saveItems();
+    pendingVariants = [];
     $("newItemName").value = "";
     $("newItemPrice").value = "";
+    $("newVariantLabel").value = "";
+    $("newVariantPrice").value = "";
+    renderPendingVariants();
     renderItems();
     renderExistingItems();
   });
@@ -5949,6 +6085,12 @@
     // Fire-and-forget: checks whether a day has passed since the last
     // cloud backup and silently pushes a fresh one if so. Does nothing
     // if no Sync Code is set.
+    applyCounterMode();
+    if(counterMode){
+      // Try to start listening automatically. Some phones only allow the
+      // mic after a first tap — in that case one tap on 🎙️ is enough.
+      setTimeout(() => { if(counterMode && !keepListening) $("micBtn").click(); }, 1200);
+    }
     checkAutoBackupDue();
     checkTrialWarning();
     checkStorageUsage();
